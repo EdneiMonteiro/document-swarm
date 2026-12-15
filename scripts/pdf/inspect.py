@@ -113,8 +113,8 @@ def inspect_pdf(document: Document, pdf: Path, layout: dict, previews: Path) -> 
     previews.mkdir(parents=True, exist_ok=True)
     pdf_hash = digest(pdf)
     with pdfium.PdfDocument(pdf) as output:
-        if not 1 <= len(output) <= 300:
-            raise InputError("PDF must contain between 1 and 300 pages")
+        if not 1 <= len(output) <= 999:
+            raise InputError("PDF must contain between 1 and 999 pages")
         for index in range(len(output)):
             number = index + 1
             page = output[index]

@@ -256,13 +256,15 @@ def back_cover_spec(data: Any, name: str, *, strip_refs: bool = False) -> dict[s
     return out
 
 
-def cover_art_spec(data: Any, source_dir: Path | None = None) -> dict[str, Any]:
+def cover_art_spec(data: Any, source_dir: Path | None = None, *, strip_refs: bool = False) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise InputError("cover-art: JSON object required when payload is provided")
-    allowed = {"style", "src", "accent", "secondary", "motif", "native_title"}
+    allowed = {"style", "src", "accent", "secondary", "motif", "native_title", "kicker"}
     if set(data) - allowed:
         raise InputError(f"cover-art: unsupported fields {sorted(set(data) - allowed)}")
     out = dict(data)
+    if "kicker" in data and data["kicker"] is not None:
+        out["kicker"] = clean_editorial_text(nonempty(data["kicker"], "cover-art kicker"), strip_refs=strip_refs)
     if "native_title" in data and data["native_title"] is not None:
         out["native_title"] = nonempty(data["native_title"], "cover-art native_title").strip()
     if "src" in data and data["src"] is not None:
@@ -547,7 +549,9 @@ def read_source(path: Path, *, profile: str | None = None) -> Document:
                         raw_spec = json.loads(payload)
                     except json.JSONDecodeError as exc:
                         raise InputError(f"line {line}: cover-art requires valid JSON: {exc}") from exc
-                    spec = cover_art_spec(raw_spec, source_dir=path.resolve().parent)
+                    spec = cover_art_spec(raw_spec, source_dir=path.resolve().parent, strip_refs=strip_refs)
+                    if spec.get("kicker"):
+                        expected[f"{identifier}-kicker"] = {"kind": "cover-kicker", "text": spec["kicker"], "line": line}
                 add(Block(identifier, kind, spec=spec, line=line))
         elif token.type == "heading_open":
             level = int(token.tag[1])

@@ -7,14 +7,28 @@ the skill uses semantic versioning for behavior changes in `SKILL.md`.
 
 ## [4.2.0] - 2026-11-24
 
-### Added
-
-- **Model Effort Calibration & Intra-Family Fallback (`scripts/checks/lint_agents.py`, `SKILL.md`)**: validates `reasoning_effort` (`low|medium|high|xhigh|max`), enforces same-family `fallback_model` parity (e.g. `gemini-4-hydrogen`, `grok-4.6`), and checks `--available-tools` compatibility (`apply_patch` for Codex models).
-- **Parallel Audit DAG & Zero-LLM Markdown Rendering (`scripts/checks/cycle_artifacts.py`)**: `consolidate()` automatically ingests `reports/cycle-NN-*rubber-duck.json` alongside reviewer JSONs and renders Markdown views with zero LLM tokens, enabling simultaneous parallel execution of reviewers and `swarm-rubber-duck` without duplicate `.md` generation.
-
 ### Fixed
 
+- Register honest negative evidence reviews and audits without forcing
+  `inventory_complete: true` or invented excerpts. Only `uncertain` assessments
+  may omit excerpts; supported and contradicted claims still require them.
+  Incomplete inventories remain explicit gate blockers and cannot close defect
+  families. Rejected rounds can be consolidated and closed without approval.
 - **Embedded Font in PDF Tables & Bullets (`scripts/pdf/render.py`)**: explicitly binds `("FONTNAME", (0, 0), (-1, -1), ...)` on all ReportLab `TableStyle` blocks and `bulletFontName` in `styles()`, eliminating `unembedded_fonts: page 1: /F1` failures on documents with tables or bullet lists.
+
+### Added
+
+- Incident-bound explicit user authorization for manual emergency resumption
+  after escalation. Default automatic restart limits, checkpoint/diagnosis
+  validation and the thirty-minute phase deadline remain enforced; authorizations
+  cannot be replayed across incidents and are preserved in the emergency journal.
+- Thirty-minute per-phase emergency deadlines, independent of heartbeats:
+  cooperative pause requests, immutable checkpoints, runtime-stop acknowledgement,
+  mandatory diagnosis/replanning and hash-checked resumption. Health and resume
+  block progress while overdue/paused; a second restart of the same phase/cycle
+  is refused. No agent execution, forced cancellation or quality approval is inferred.
+- **Model Effort Calibration & Intra-Family Fallback (`scripts/checks/lint_agents.py`, `SKILL.md`)**: validates `reasoning_effort` (`low|medium|high|xhigh|max`), enforces same-family `fallback_model` parity (e.g. `gemini-4-hydrogen`, `grok-4.6`), and checks `--available-tools` compatibility (`apply_patch` for Codex models).
+- **Parallel Audit DAG & Zero-LLM Markdown Rendering (`scripts/checks/cycle_artifacts.py`)**: `consolidate()` automatically ingests `reports/cycle-NN-*rubber-duck.json` alongside reviewer JSONs and renders Markdown views with zero LLM tokens, enabling simultaneous parallel execution of reviewers and `swarm-rubber-duck` without duplicate `.md` generation.
 
 ## [4.1.0] - 2026-11-12
 

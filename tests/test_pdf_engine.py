@@ -457,6 +457,78 @@ class PdfEngineTests(unittest.TestCase):
         self.assertEqual(decision["outcome"], "rejected")
         self.assertTrue(all(item["kind"] == "editorial" for item in decision["blocked"]))
 
+    def test_collection_title_and_rules_match_the_drawn_cover_image(self):
+        import pypdfium2 as pdfium
+        import pypdfium2.raw as raw
+        from PIL import Image
+        from scripts.pdf.engine import render
+
+        series = "GABINETE DE CURIOSIDADES"
+        cases = (
+            ("landscape", (800, 600), " · VOLUME I"),
+            ("portrait", (400, 800), ""),
+            ("panoramic", (900, 300), " · VOLUME I"),
+        )
+        for name, dimensions, volume in cases:
+            with self.subTest(image=name, volume=volume):
+                image = self.work / f"{name}.png"
+                Image.new("RGB", dimensions, (113, 152, 179)).save(image)
+                source = self.work / f"{name}.md"
+                spec = {"src": image.name, "kicker": series + volume}
+                source.write_text(
+                    ":::cover-art\n" + json.dumps(spec) + "\n:::\n\n"
+                    "# Livro ilustrado\n\n## Imagem e tipografia\n\n:::pagebreak\n\n"
+                    "# Apresentação\n\n"
+                    "Uma publicação ilustrada aproxima a leitura do desenho e da observação. "
+                    "A atenção aos detalhes permite reconhecer as escolhas de seus criadores.\n",
+                    encoding="utf-8",
+                )
+                bundle = self.work / f"bundle-{name}"
+                result = render(source, bundle, "book", "pt-BR")
+                self.assertEqual(result["status"], "pass", result["errors"])
+                layout = json.loads((bundle / "layout.json").read_text(encoding="utf-8"))
+                banner = next(p for p in layout["placements"] if p["kind"] == "cover-kicker")
+
+                with pdfium.PdfDocument(bundle / "document.pdf") as pdf:
+                    page = pdf[0]
+                    text = page.get_textpage()
+                    try:
+                        picture = next(page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]))
+                        image_left, _, image_right, _ = picture.get_bounds()
+                        chars = [
+                            (i, chr(raw.FPDFText_GetUnicode(text, i)))
+                            for i in range(text.count_chars())
+                            if raw.FPDFText_GetUnicode(text, i)
+                        ]
+                        chars = [(i, char) for i, char in chars if not char.isspace()]
+                        title_chars = chars[:len(series.replace(" ", ""))]
+                        self.assertEqual("".join(char for _, char in title_chars), series.replace(" ", ""))
+                        boxes = [text.get_charbox(i) for i, _ in title_chars]
+                        title_left = min(box[0] for box in boxes)
+                        title_right = max(box[2] for box in boxes)
+                        measured = (
+                            f"title_width={title_right - title_left:.3f}pt, "
+                            f"image_width={image_right - image_left:.3f}pt"
+                        )
+                        self.assertAlmostEqual(title_left, image_left, delta=1.5, msg=measured)
+                        self.assertAlmostEqual(title_right, image_right, delta=1.5, msg=measured)
+                        top_rules = [
+                            obj.get_bounds()
+                            for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH])
+                            if obj.get_bounds()[3] - obj.get_bounds()[1] < 2
+                            and page.get_height() - obj.get_bounds()[3] < banner["bbox"][3]
+                        ]
+                        self.assertTrue(top_rules, "No cover rule found above the image")
+                        self.assertAlmostEqual(min(box[0] for box in top_rules), image_left, delta=1)
+                        self.assertAlmostEqual(max(box[2] for box in top_rules), image_right, delta=1)
+                        if volume:
+                            title_size = raw.FPDFText_GetFontSize(text, title_chars[0][0])
+                            volume_size = raw.FPDFText_GetFontSize(text, chars[len(title_chars)][0])
+                            self.assertLess(volume_size, title_size)
+                    finally:
+                        text.close()
+                        page.close()
+
     def test_magazine_book_and_almanac_profiles_render_and_inspect_with_editorial_blocks_and_images(self):
         from PIL import Image
         from scripts.pdf.engine import inspect, render

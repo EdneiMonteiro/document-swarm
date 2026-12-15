@@ -412,6 +412,89 @@ class NativeTitleBanner(Flowable):
         c.restoreState()
 
 
+class CoverSeriesBanner(Flowable):
+    """Folio Society / Wunderkammer typographic crest for collection name and volume on the front cover."""
+
+    def __init__(self, identifier: str, *, text: str, profile: Profile, width: float | None = None):
+        super().__init__()
+        self.identifier = identifier
+        self.text = text.strip()
+        self.profile = profile
+        self.width = width if width is not None else profile.content_width
+        self.height = 44.0 if profile.content_width < 400 else 50.0
+        self.hAlign = "CENTER"
+
+    def wrap(self, availWidth, availHeight):
+        return self.width, self.height
+
+    @staticmethod
+    def _draw_spaced_centred(c, text: str, x_center: float, y: float, font_name: str, font_size: float, char_space: float, color) -> float:
+        text = text.strip()
+        if not text:
+            return 0.0
+        base_w = pdfmetrics.stringWidth(text, font_name, font_size)
+        total_w = base_w + char_space * max(0, len(text) - 1)
+        x0 = x_center - total_w / 2.0
+        t = c.beginText(x0, y)
+        t.setFont(font_name, font_size)
+        t.setFillColor(color)
+        t.setCharSpace(char_space)
+        t.textOut(text)
+        c.drawText(t)
+        return total_w
+
+    def draw(self):
+        c = self.canv
+        record(c, self.identifier, "cover-kicker", self.width, self.height)
+        is_a5 = self.profile.content_width < 400
+        accent = colors.HexColor(self.profile.accent_hex)
+        secondary = colors.HexColor(self.profile.secondary_hex)
+        mid_x = self.width / 2.0
+
+        parts = [p.strip() for p in re.split(r"\s*[·|—–-]\s*", self.text, maxsplit=1) if p.strip()]
+        series_txt = parts[0].upper() if parts else self.text.upper()
+        vol_txt = parts[1].upper() if len(parts) > 1 else ""
+
+        c.saveState()
+        series_font = "DSSerifBold"
+        series_sz = 10.0 if is_a5 else 11.4
+        series_cs = 2.0 if is_a5 else 2.4
+        series_width = pdfmetrics.stringWidth(series_txt, series_font, series_sz) + series_cs * max(0, len(series_txt) - 1)
+        scale = self.width / series_width if series_width else 1.0
+        series_sz *= scale
+        series_cs *= scale
+
+        if vol_txt:
+            y_series = 20.5 if is_a5 else 24.0
+            y_vol = 5.0 if is_a5 else 6.0
+            self._draw_spaced_centred(c, series_txt, mid_x, y_series, series_font, series_sz, series_cs, secondary)
+            vol_label = f"· {vol_txt} ·"
+            vol_sz = 8.2 if is_a5 else 9.2
+            vol_cs = 1.5 if is_a5 else 1.8
+            vol_w = self._draw_spaced_centred(c, vol_label, mid_x, y_vol, series_font, vol_sz, vol_cs, accent)
+
+            span_half = self.width / 2.0
+            y_top_rule = 40.5 if is_a5 else 46.0
+            y_bot_rule = y_vol + (2.8 if is_a5 else 3.2)
+            c.setStrokeColor(secondary)
+            c.setLineWidth(0.6)
+            c.line(mid_x - span_half, y_top_rule, mid_x + span_half, y_top_rule)
+
+            gap_half = vol_w / 2.0 + 8.0
+            if span_half > gap_half + 12.0:
+                c.line(mid_x - span_half, y_bot_rule, mid_x - gap_half, y_bot_rule)
+                c.line(mid_x + gap_half, y_bot_rule, mid_x + span_half, y_bot_rule)
+        else:
+            y_series = 16.0 if is_a5 else 18.0
+            self._draw_spaced_centred(c, series_txt, mid_x, y_series, series_font, series_sz, series_cs, secondary)
+            span_half = self.width / 2.0
+            c.setStrokeColor(secondary)
+            c.setLineWidth(0.6)
+            c.line(mid_x - span_half, self.height - 3.5, mid_x + span_half, self.height - 3.5)
+            c.line(mid_x - span_half, 3.5, mid_x + span_half, 3.5)
+        c.restoreState()
+
+
 class CoverArt(Flowable):
     """Profile- and title-aware cover artwork supporting hero photography and generative vector plates."""
 
@@ -423,18 +506,23 @@ class CoverArt(Flowable):
         self.spec = spec or {}
         self.title = title or ""
         cw = profile.content_width if profile else CONTENT_WIDTH
-        ch = 268 if (profile and profile.content_width < 400) else 244
+        has_kicker = bool((spec or {}).get("kicker"))
+        ch = (258 if has_kicker else 268) if (profile and profile.content_width < 400) else 244
         self.width, self.height = (96, 16) if compact else (cw, ch)
+        self.image_width, self.image_height = self.width, self.height
+        img_src = self.spec.get("resolved_src")
+        if not compact and img_src and Path(img_src).is_file():
+            _, iw, ih = _trim_engraving_border(img_src)
+            avail_w = self.width - (4.0 if self.width < 400 else 16.0)
+            avail_h = self.height - 8.0
+            scale = min(avail_w / max(iw, 1), avail_h / max(ih, 1))
+            self.image_width, self.image_height = iw * scale, ih * scale
 
     def _draw_hero_image_cover(self, c, img_path: str):
-        im_cropped, iw, ih = _trim_engraving_border(img_path)
+        im_cropped, _, _ = _trim_engraving_border(img_path)
 
         c.saveState()
-        avail_w = self.width - (4.0 if self.width < 400 else 16.0)
-        avail_h = self.height - 8.0
-        scale = min(avail_w / max(iw, 1), avail_h / max(ih, 1))
-        draw_w = iw * scale
-        draw_h = ih * scale
+        draw_w, draw_h = self.image_width, self.image_height
         x0 = (self.width - draw_w) / 2.0
         y0 = (self.height - draw_h) / 2.0
 
@@ -1111,10 +1199,14 @@ class BookDocument(BaseDocTemplate):
             self.canv.bookmarkPage(flowable.source_anchor)
         if getattr(flowable, "current_heading_only", None):
             self.current_heading = flowable.current_heading_only
+            if self.profile.chapter_pagebreak:
+                self.chapter_opener_pages.add(int(self.page))
         if getattr(flowable, "heading_key", None):
             key = flowable.heading_key
             title = flowable.heading_text
             self.current_heading = title
+            if self.profile.chapter_pagebreak:
+                self.chapter_opener_pages.add(int(self.page))
             self.canv.bookmarkPage(key)
             self.canv.addOutlineEntry(title, key, 0, False)
             self.notify("TOCEntry", (0, title, self.page, key))
@@ -1184,7 +1276,13 @@ def compose(document: Document, destination: Path, profile_name: str, language: 
                 )
                 if first_img:
                     cover_spec["resolved_src"] = first_img
-            story.extend([CoverArt(block.id, compact=corporate_cover, profile=profile, spec=cover_spec, title=document.title), Spacer(1, 14 if is_a5 else 20)])
+            cover_art = CoverArt(block.id, compact=corporate_cover, profile=profile, spec=cover_spec, title=document.title)
+            if cover_spec.get("kicker") and not corporate_cover:
+                story.extend([
+                    CoverSeriesBanner(f"{block.id}-kicker", text=cover_spec["kicker"], profile=profile, width=cover_art.image_width),
+                    Spacer(1, 6 if is_a5 else 8),
+                ])
+            story.extend([cover_art, Spacer(1, 14 if is_a5 else 20)])
             prev_was_body_para = False
             prev_block_kind = "cover-art"
         elif block.kind == "back-cover":
@@ -1309,69 +1407,33 @@ def compose(document: Document, destination: Path, profile_name: str, language: 
             toc.levelStyles = [ParagraphStyle("toc", fontName=toc_font, fontSize=9.4 if is_a5 else 11.3, leading=13.5 if is_a5 else 17.5, textColor=INK, rightIndent=22 if is_a5 else 28, spaceBefore=3.5 if is_a5 else 7, spaceAfter=3.0 if is_a5 else 5)]
             orig_toc_split = toc.split
 
+            def _attach_toc_tracking(part, _bid=block.id):
+                orig_draw = part.draw
+
+                def _draw(p=part, od=orig_draw):
+                    record(p.canv, f"{_bid}-part-p{p.canv.getPageNumber()}", "toc", getattr(p, "_width", cw), getattr(p, "_height", 20))
+                    return od()
+
+                part.draw = _draw
+                if hasattr(part, "split"):
+                    orig_part_split = part.split
+
+                    def _split(aw, ah, ops=orig_part_split):
+                        subparts = ops(aw, ah)
+                        for sp in subparts:
+                            _attach_toc_tracking(sp, _bid)
+                        return subparts
+
+                    part.split = _split
+
             def _tracked_toc_split(availWidth, availHeight, _orig=orig_toc_split, _bid=block.id):
                 parts = _orig(availWidth, availHeight)
-                for idx_part, part in enumerate(parts):
-                    orig_draw = part.draw
-
-                    def _make_draw(p, od, i):
-                        def _draw():
-                            record(p.canv, f"{_bid}-part-{i}-p{p.canv.getPageNumber()}", "toc", getattr(p, "_width", availWidth), getattr(p, "_height", 20))
-                            return od()
-                        return _draw
-
-                    part.draw = _make_draw(part, orig_draw, idx_part)
+                for part in parts:
+                    _attach_toc_tracking(part, _bid)
                 return parts
 
             toc.split = _tracked_toc_split
             story.extend([toc, PageBreak()])
-            if standalone_book_cover:
-                plate_entries = []
-                chap_idx = 0
-                for b_item in document.blocks:
-                    if b_item.kind == "chapter-art":
-                        chap_idx += 1
-                        kicker_raw = str((b_item.spec or {}).get("kicker") or "").strip()
-                        m_kicker = re.search(r"(\d+)", kicker_raw)
-                        if m_kicker:
-                            opener_label = f"Abertura do Capítulo {m_kicker.group(1)}"
-                        elif kicker_raw.upper().startswith("PRÓLOGO") or kicker_raw.upper().startswith("PROLOGO"):
-                            opener_label = "Abertura do Prólogo"
-                        elif kicker_raw.upper().startswith("INTERLÚDIO") or kicker_raw.upper().startswith("INTERLUDIO"):
-                            roman = kicker_raw.split()[-1]
-                            opener_label = f"Abertura do Interlúdio {roman}"
-                        elif kicker_raw.upper().startswith("EPÍLOGO") or kicker_raw.upper().startswith("EPILOGO"):
-                            opener_label = "Abertura do Epílogo"
-                        else:
-                            opener_label = f"Abertura do Capítulo {chap_idx}"
-                        cap_txt = (b_item.spec or {}).get("title") or (b_item.spec or {}).get("caption") or opener_label
-                        if ":" in cap_txt:
-                            short_cap = cap_txt.split(":")[0].strip()
-                        elif "." in cap_txt and len(cap_txt.split(".")[0].strip()) <= 85:
-                            short_cap = cap_txt.split(".")[0].strip()
-                        else:
-                            short_cap = cap_txt.strip()
-                        plate_entries.append((f"Prancha {chap_idx:02d}", f"{opener_label}: {short_cap}"))
-                    elif b_item.kind == "figure" and (b_item.spec or {}).get("kind") == "image" and (b_item.spec or {}).get("title"):
-                        plate_entries.append(("Ilustração", str(b_item.spec["title"])))
-                if plate_entries:
-                    loi_title = "Lista de Gravuras e Ilustrações" if language.startswith("pt") else "List of Illustrations"
-                    loi_p = TrackedParagraph(
-                        font_text(loi_title, "DSSerifBold"),
-                        ParagraphStyle("loi-h1", fontName="DSSerifBold", fontSize=14.0 if is_a5 else 17.0, leading=18.0, textColor=colors.HexColor(profile.accent_hex), spaceAfter=6),
-                        element_id=f"{block.id}-loi-h1", element_kind="loi-heading",
-                    )
-                    loi_p.current_heading_only = loi_title
-                    story.append(loi_p)
-                    loi_item_style = ParagraphStyle(
-                        "loi-item", fontName=profile.body_font, fontSize=7.8 if is_a5 else 9.0,
-                        leading=11.0 if is_a5 else 13.0, textColor=INK, spaceAfter=2.0,
-                    )
-                    for idx_loi, (p_tag, p_title) in enumerate(plate_entries):
-                        clean_p_title = re.sub(r"^Figura\s+\d+\s*[-–:]\s*", "", p_title, flags=re.IGNORECASE)
-                        line_html = f'<font name="DSBold" color="{profile.secondary_hex}">{font_text(p_tag, "DSBold")}.</font> {font_text(clean_p_title, profile.body_font)}'
-                        story.append(TrackedParagraph(line_html, loi_item_style, element_id=f"{block.id}-loi-{idx_loi}", element_kind="loi-item"))
-                    _append_pagebreak()
             prev_was_body_para = False
             prev_block_kind = "toc"
         elif block.kind == "chapter-art":
@@ -1701,23 +1763,7 @@ def compose(document: Document, destination: Path, profile_name: str, language: 
                 and document.blocks[position + 1].kind == "chapter-art"
             )
             if has_chapter_art:
-                story.append(Spacer(1, 18 if is_a5 else 26))
-                next_spec = document.blocks[position + 1].spec or {}
-                kicker_txt = next_spec.get("kicker")
-                if not kicker_txt:
-                    m_num = re.match(r"^\s*(\d+)\.", block.text)
-                    if m_num:
-                        kicker_txt = f"CAPÍTULO {m_num.group(1)}" if language.startswith("pt") else f"CHAPTER {m_num.group(1)}"
-                if kicker_txt:
-                    k_style = ParagraphStyle(
-                        f"ca-kicker-{block.id}", fontName="DSBold", fontSize=8.2 if is_a5 else 9.2,
-                        leading=11.5 if is_a5 else 13.0, textColor=colors.HexColor(profile.secondary_hex),
-                        alignment=TA_CENTER, spaceAfter=6,
-                    )
-                    story.append(TrackedParagraph(
-                        font_text(kicker_txt, "DSBold"), k_style,
-                        element_id=f"{block.id}-kicker", element_kind="chapter-opener-kicker",
-                    ))
+                story.append(Spacer(1, 22 if is_a5 else 30))
                 h1_font = "DSSerifBold" if profile.name in {"book", "almanac"} else profile.heading_font
                 current = ParagraphStyle(
                     f"ca-h1-{block.id}", parent=current, fontName=h1_font,

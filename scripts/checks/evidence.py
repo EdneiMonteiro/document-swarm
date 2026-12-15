@@ -681,8 +681,8 @@ def validate_report(root: Path, cand: dict[str, Any], inventory: dict[str, Any],
             raise InputError("critical audit must identify a persistent blocking finding")
         if data.get("reviewed_reviewers") != policy["reviewers"]:
             raise InputError("independent auditor must inspect every assigned review")
-        if data.get("inventory_complete") is not True:
-            raise InputError("auditor must assess full-document inventory completeness")
+        if type(data.get("inventory_complete")) is not bool:
+            raise InputError("auditor must declare boolean inventory_complete after full-document inspection")
         if goldfish or "paraphrase_check" in data:
             pcheck = data.get("paraphrase_check")
             if not isinstance(pcheck, dict):
@@ -761,8 +761,8 @@ def validate_report(root: Path, cand: dict[str, Any], inventory: dict[str, Any],
             raise InputError("unconnected_sections in blind_paraphrase requires a blocking finding")
     if reviewer != policy["factual_reviewer"]:
         return
-    if data.get("inventory_complete") is not True:
-        raise InputError("factual reviewer must inspect inventory completeness against the full candidate")
+    if type(data.get("inventory_complete")) is not bool:
+        raise InputError("factual reviewer must declare boolean inventory_complete after full-document inspection")
     checks = data.get("block_checks")
     if not isinstance(checks, list) or {b.get("id") for b in checks} != {b["id"] for b in inventory["blocks"]} or len(checks) != len(inventory["blocks"]):
         raise InputError("factual reviewer must check every block classification")
@@ -785,8 +785,8 @@ def validate_report(root: Path, cand: dict[str, Any], inventory: dict[str, Any],
         if assessment.get("occurrences") != [o["id"] for o in claim["occurrences"]]:
             raise InputError("assessment must inspect every occurrence of the claim")
         refs = assessment.get("evidence")
-        if not isinstance(refs, list) or not refs:
-            raise InputError("each factual assessment requires specific source excerpts")
+        if not isinstance(refs, list) or (not refs and assessment["conclusion"] != "uncertain"):
+            raise InputError("supported or contradicted factual assessments require specific source excerpts")
         for ref in refs:
             if ref.get("source") not in sources:
                 raise InputError("factual assessment references an unknown source")
@@ -971,11 +971,15 @@ def verify_resolution(
         if any(item["id"] == finding_id for item in record["evidence_findings"]):
             raise InputError("current reassessment still reports the finding")
         factual = find(history, "review", f"{key}:{policy['factual_reviewer']}")["record"]
+        if factual.get("inventory_complete") is not True:
+            raise InputError("family cannot close without confirmed factual inventory completeness")
         if any(a["conclusion"] != "supported" for a in factual["assessments"]) or any(
                 not b["accepted"] for b in factual["block_checks"]):
             raise InputError("family cannot close while current factual reassessment still rejects evidence")
         if record.get("critical"):
             raise InputError("family cannot close while independent auditor still records a veto")
+        if record.get("inventory_complete") is False:
+            raise InputError("family cannot close while the resolver rejects inventory completeness")
         inventory = find(history, "inventory", key)["record"]
         occurrences = ({o["id"] for c in inventory["claims"] for o in c["occurrences"]}
                        | {b["id"] for b in inventory["blocks"]})
@@ -1263,6 +1267,8 @@ def verify_delivery(data: dict[str, Any], swarm: Path) -> dict[str, Any]:
                 raise InputError(f"consolidation changed the original minimum for {topic}")
         for report in originals:
             if report["reviewer"] == policy["factual_reviewer"]:
+                if not report["inventory_complete"]:
+                    blocked.append({"kind": "evidence", "name": "factual_inventory_incomplete", "grade": ""})
                 for block in report["block_checks"]:
                     if not block["accepted"] and block["id"] not in overrides["blocks"]:
                         blocked.append({"kind": "evidence", "name": block["id"], "grade": ""})
@@ -1301,6 +1307,8 @@ def verify_delivery(data: dict[str, Any], swarm: Path) -> dict[str, Any]:
                 raise InputError("consolidation differs from independent audit")
             if audit["record"]["critical"]:
                 blocked.append({"kind": "evidence", "name": "critical audit", "grade": ""})
+            if not audit["record"]["inventory_complete"]:
+                blocked.append({"kind": "evidence", "name": "auditor_inventory_incomplete", "grade": ""})
             if audit["record"].get("paraphrase_check", {}).get("matches_brief") is False:
                 blocked.append({"kind": "evidence", "name": "blind_paraphrase_mismatch", "grade": ""})
         # Validate historical original records, but not their obsolete delivery files.

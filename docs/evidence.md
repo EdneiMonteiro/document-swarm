@@ -170,13 +170,23 @@ Graus válidos: `D- D D+ C- C C+ B- B B+ A- A A+`. Não use `carry_forward` nem
 nota herdada para certificar a candidata atual. Revisões parciais intermediárias
 podem orientar autoria, mas não satisfazem este registro de aprovação.
 
-O factual acrescenta `inventory_complete: true`, `block_checks` para todos os
+O factual acrescenta `inventory_complete` booleano, `block_checks` para todos os
 blocos (`id`, `accepted`, `justification`) e `assessments` para todas as
 afirmações. Cada assessment registra `claim`, `conclusion` (`supported`,
 `contradicted`, `uncertain`), `justification`, `consistency`, todas as
 `occurrences` e `evidence` com `source`, `start`, `end`, `quote` exatos do corpus.
 O julgamento compara sujeito, direção, condições e resultado; um trecho presente
 na fonte não prova por si só que sustenta a afirmação.
+
+Um parecer negativo também deve ser registrado sem alterar seu julgamento.
+Use `inventory_complete: false` quando a correspondência semântica do inventário
+for rejeitada. Uma avaliação `uncertain` pode ter `evidence: []` quando nenhum
+excerto pertinente foi encontrado; explique a lacuna em `justification` e
+`consistency`, sem preencher a lista com texto irrelevante. `supported` e
+`contradicted` continuam exigindo pelo menos um excerto específico e válido.
+Os vínculos, todas as avaliações e a cobertura dos blocos continuam obrigatórios.
+Registrar a reprovação não aprova a candidata: completude falsa, classificações
+rejeitadas e qualquer conclusão diferente de `supported` bloqueiam o gate.
 
 O editorial acrescenta o bloco `editorial` existente, já com hashes da candidata
 examinada. Na `4.1.0` (`comprehension_contract: goldfish-v1`), `evidence.py freeze`
@@ -195,13 +205,15 @@ python3 scripts/checks/cycle_artifacts.py consolidate <swarm> \
 
 Sem auditor independente, a candidata continua `audit_pending`. Depois dos
 pareceres, registre despacho e resposta do `evidence_auditor`. Seu JSON inclui
-os campos comuns, `critical` booleano, `inventory_complete: true`,
+os campos comuns, `critical` booleano, `inventory_complete` booleano,
 `reviewed_reviewers` na ordem do brief, `review_artifacts` com path/sha256
 dos originais e, sob `goldfish-v1`, `paraphrase_check` (`reviewer`,
 `brief_sha256`, `matches_brief`, `justification`) confrontando a paráfrase às
 cegas do `editorial_reviewer` contra o `brief.md` atual (`matches_brief: false`
 exige `critical: true` e achado `blocking`, bloqueando a entrega). Não precisa de `topics`: audita as justificativas, cobertura e
 achados, sem substituir as notas dos revisores.
+Completude falsa no parecer do auditor também bloqueia o gate, mesmo que
+`critical` seja falso. Somente a completude verdadeira permite aprovação.
 
 Reconsolide após registrar o auditor. O JSON e o manifesto original não são
 sobrescritos; mudar uma resposta exige nova candidata. Todos os caminhos de
@@ -229,6 +241,7 @@ IDs de blocos do inventário atual) e `previous_occurrences` (todas as
 anteriormente afetadas). Reavaliação factual atual deve sustentar os fatos e
 aceitar classificações; o resolutor não pode continuar registrando o mesmo
 achado ou veto crítico.
+Completude rejeitada pelo factual ou pelo resolutor também impede a resolução.
 
 Na versão `4.1.0`, `evidence.py resolution` também suporta dois fluxos formais
 de arbitragem que preservam intactos os pareceres originais dos revisores:

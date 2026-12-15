@@ -107,7 +107,7 @@ def verify_pdf_inspections(review: dict, swarm: Path, brief: dict) -> list[dict[
         pages = inspection.get("pages")
         previews = inspection.get("previews")
         count = inspection.get("page_count")
-        if (type(count) is not int or not 1 <= count <= 300 or not isinstance(pages, list) or len(pages) != count
+        if (type(count) is not int or not 1 <= count <= 999 or not isinstance(pages, list) or len(pages) != count
                 or not isinstance(previews, list) or len(previews) != count):
             raise InputError("PDF inspection requires every actual page and PNG preview")
         if (not all(isinstance(item, dict) and type(item.get("page")) is int for item in pages)

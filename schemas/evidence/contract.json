@@ -133,13 +133,20 @@
           "type": "array",
           "items": {
             "type": "object", "required": ["claim", "conclusion", "justification", "consistency", "occurrences", "evidence"],
+            "oneOf": [
+              {"properties": {"conclusion": {"const": "uncertain"}}},
+              {"properties": {
+                "conclusion": {"enum": ["supported", "contradicted"]},
+                "evidence": {"minItems": 1}
+              }}
+            ],
             "properties": {
               "claim": {"$ref": "#/$defs/id"},
               "conclusion": {"enum": ["supported", "contradicted", "uncertain"]},
               "justification": {"$ref": "#/$defs/text"}, "consistency": {"$ref": "#/$defs/text"},
               "occurrences": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
               "evidence": {
-                "type": "array", "minItems": 1,
+                "type": "array",
                 "items": {"allOf": [
                   {"$ref": "#/$defs/span"},
                   {"type": "object", "required": ["source"], "properties": {"source": {"$ref": "#/$defs/id"}}}
