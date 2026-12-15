@@ -1,7 +1,7 @@
 # Document Swarm 🐝
 
 [![ORCID](https://img.shields.io/badge/ORCID-0009--0006--0765--4201-A6CE39?logo=orcid&logoColor=white)](https://orcid.org/0009-0006-0765-4201)
-[![License: CC BY 4.0](https://img.shields.io/badge/License-CC%20BY%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by/4.0/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![GitHub Copilot CLI](https://img.shields.io/badge/GitHub%20Copilot-CLI%20Skill-000000?logo=githubcopilot&logoColor=white)](https://github.com/github/copilot-cli)
 [![Last commit](https://img.shields.io/github/last-commit/EdneiMonteiro/document-swarm)](https://github.com/EdneiMonteiro/document-swarm/commits)
 
@@ -14,7 +14,7 @@ de notas e relatório final.
 
 > **Fonte da verdade:** [`SKILL.md`](./SKILL.md)
 >
-> **Versão atual:** `4.0.0`
+> **Versão atual:** `4.1.0`
 >
 > **Histórico:** [`CHANGELOG.md`](./CHANGELOG.md)
 
@@ -57,9 +57,31 @@ de jargão com executivos nem substitui a especialidade dos autores.
 
 Não há agente novo: autores aplicam a diretriz, revisores existentes avaliam
 clareza, completude decisória e fatos, e o coordenador mantém a uniformidade.
+Em RFCs e arquiteturas prescritivas na Fase 0, bifurcações estruturais em aberto
+passam por até três caminhos arquiteturais neutros via `ask_user` (ou viram
+alternativas formais avaliadas no documento quando o usuário delega a escolha,
+sem travar em loop). Em `technical-report`/`textbook`, o `reviewer-*-decision`
+inclui auditoria de falsos compromissos com trava obrigatória de Passo 0 contra
+*over-engineering* (`"Nenhum falso compromisso detectado"` quando a arquitetura
+já está equilibrada) e declaração dos passivos operacionais secundários de cada
+padrão sugerido.
 Outros domínios adaptam o perfil no enquadramento, sem forçar conteúdo de nuvem.
 As regras e a distribuição por papel estão no
 [contrato editorial](./SKILL.md#21-perfil-editorial-técnico).
+
+Na versão 4.1 (`comprehension_contract: goldfish-v1`), o revisor editorial
+(`reviewer-*-clarity`) opera em isolamento Goldfish: é despachado em sessão
+`task` limpa sem ler o `brief.md` (recebendo apenas o `reader-context` sanitizado
+e a candidata congelada), registra uma paráfrase às cegas (`blind_paraphrase`)
+em palavras próprias da tese e da conexão entre as partes, e o `rubber-duck`
+confronta essa paráfrase contra o `brief.md` (`paraphrase_check`), vetando
+entregas cuja intenção real não se sustente pelo texto isolado. Para evitar que
+autores degradem o texto para agradar revisores equivocados ou travem por duas
+rodadas, `evidence.py resolution` também suporta `status: contested` (válido
+apenas com citação literal verificável na candidata ou no corpus, nunca `"foi
+intencional"` nem contra falha de clareza, julgado pelo `rubber-duck`) e
+`status: escalate` (aciona `ask_user` quando faltar decisão de negócio fora do
+corpus).
 
 Na versão 3.2, a revisão editorial é explícita e separada da diagramação:
 títulos, aberturas, corpo, legendas e conclusões recebem avaliação da redação.
@@ -422,5 +444,6 @@ Mudanças em `SKILL.md` devem atualizar `CHANGELOG.md`. Veja
 
 ## Licença e suporte
 
-Distribuído sob [CC BY 4.0](./LICENSE). Consulte
-[`DISCLAIMER.md`](./DISCLAIMER.md) e [`SUPPORT.md`](./SUPPORT.md).
+Distribuído sob a [licença MIT](./LICENSE) (as fontes incluídas sem modificação
+em `scripts/pdf/fonts/` preservam sua licença original SIL Open Font License
+1.1). Consulte [`DISCLAIMER.md`](./DISCLAIMER.md) e [`SUPPORT.md`](./SUPPORT.md).
