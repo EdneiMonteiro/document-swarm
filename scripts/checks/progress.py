@@ -17,7 +17,7 @@ from scripts.checks.common import InputError, parse_data
 from scripts.checks.gate import GRADE_INDEX, SCALE, evaluate, evaluate_current, normalize_grade, value
 from scripts.checks.lint_agents import frontmatter_text
 
-MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_ARTIFACTS = 1000
 KINDS = {"author", "reviewer", "coordinator", "rubber-duck"}
 

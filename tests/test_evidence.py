@@ -131,12 +131,12 @@ class EvidenceTests(unittest.TestCase):
         evidence.register(self.root, "review", key, self.json(path, report))
         return report
 
-    def audited(self, frozen, *, findings=None, critical=False):
+    def audited(self, frozen, *, findings=None, critical=False, inventory_complete=True):
         key = frozen["candidate_id"]
         report = {"schema_version": 1, "cycle": frozen["review_cycle"], "reviewer": self.auditor,
                   "evidence_contract": "evidence-v1", "candidate_id": key, "scope": "full_document",
                   "justification": "Independently inspected full candidate and both reviewer arguments.",
-                  "evidence_findings": findings or [], "critical": critical, "inventory_complete": True,
+                  "evidence_findings": findings or [], "critical": critical, "inventory_complete": inventory_complete,
                   "reviewed_reviewers": self.reviewers,
                   "review_artifacts": [evidence.descriptor(self.root, f"reports/cycle-{frozen['review_cycle']:02d}-{r}.json")
                                        for r in self.reviewers]}
@@ -263,6 +263,96 @@ class EvidenceTests(unittest.TestCase):
         self.audited(frozen)
         review = cycle_artifacts.consolidate(self.root, 1)
         self.assertIn("block-3", {b["name"] for b in gate.evaluate_current(review, self.root)["blocked"]})
+
+    def test_uncertain_without_excerpt_records_rejection_and_closes_cycle(self):
+        frozen, inventory = self.frozen()
+        self.invent(frozen, inventory)
+        report = self.reviewer(frozen, inventory, self.reviewers[0],
+                               findings=[self.finding()], conclusion="uncertain")
+        report["inventory_complete"] = False
+        report["assessments"][0]["evidence"] = []
+        report["topics"][0].update(grade="A-", action="Document the relation and correct the inventory.")
+        expected = copy.deepcopy(report)
+        try:
+            self.record(frozen, report)
+        except InputError as exc:
+            self.fail(f"negative registration: evidence_count=0, inventory_complete=False; measured={exc}")
+        self.record(frozen, self.reviewer(frozen, inventory, self.reviewers[1]))
+        review = cycle_artifacts.consolidate(self.root, 1)
+        decision = gate.evaluate_current(review, self.root)
+        self.assertEqual(decision["outcome"], "rejected", f"measured={decision}")
+        names = {b["name"] for b in decision["blocked"]}
+        self.assertTrue({"route", "factual_inventory_incomplete", "audit_pending"} <= names,
+                        f"measured={decision['blocked']}")
+        original = json.loads((self.root / "reports/cycle-01-reviewer-01-facts.json").read_text())
+        self.assertEqual(original, expected)
+        evidence.close_cycle(self.root, "reports/cycle-01-review.yaml")
+        self.assertEqual(evidence.state(self.root)["review_cycles"], 1)
+        self.frozen(2)
+
+    def test_incomplete_factual_inventory_records_but_never_approves(self):
+        frozen, inventory = self.frozen()
+        self.invent(frozen, inventory)
+        report = self.reviewer(frozen, inventory, self.reviewers[0])
+        report["inventory_complete"] = False
+        try:
+            self.record(frozen, report)
+        except InputError as exc:
+            self.fail(f"negative registration: supported=1, inventory_complete=False; measured={exc}")
+        self.record(frozen, self.reviewer(frozen, inventory, self.reviewers[1]))
+        self.audited(frozen)
+        review = cycle_artifacts.consolidate(self.root, 1)
+        decision = gate.evaluate_current(review, self.root)
+        self.assertEqual(decision["outcome"], "rejected", f"measured={decision}")
+        self.assertEqual([b["name"] for b in decision["blocked"]], ["factual_inventory_incomplete"],
+                         f"measured={decision['blocked']}")
+
+    def test_incomplete_audit_records_but_never_approves(self):
+        frozen, inventory, _ = self.ready(audit=False)
+        try:
+            self.audited(frozen, inventory_complete=False)
+        except InputError as exc:
+            self.fail(f"negative audit registration: critical=False, inventory_complete=False; measured={exc}")
+        review = cycle_artifacts.consolidate(self.root, 1)
+        decision = gate.evaluate_current(review, self.root)
+        self.assertEqual(decision["outcome"], "rejected", f"measured={decision}")
+        self.assertEqual([b["name"] for b in decision["blocked"]], ["auditor_inventory_incomplete"],
+                         f"measured={decision['blocked']}")
+
+    def test_supported_and_contradicted_still_require_specific_excerpts(self):
+        frozen, inventory = self.frozen()
+        self.invent(frozen, inventory)
+        for conclusion in ("supported", "contradicted"):
+            with self.subTest(conclusion=conclusion):
+                report = self.reviewer(frozen, inventory, self.reviewers[0], conclusion=conclusion)
+                report["assessments"][0]["evidence"] = []
+                with self.assertRaisesRegex(InputError, "requires at least 1 items"):
+                    self.record(frozen, report)
+
+    def test_incomplete_inventory_cannot_close_a_family(self):
+        for incomplete in ("factual", "auditor"):
+            with self.subTest(incomplete=incomplete):
+                fixture = EvidenceTests()
+                fixture.setUp()
+                self.addCleanup(fixture.doCleanups)
+                fixture.ready(findings=[fixture.finding()])
+                evidence.close_cycle(fixture.root, "reports/cycle-01-review.yaml")
+                frozen, inventory = fixture.frozen(2)
+                fixture.invent(frozen, inventory)
+                for name in fixture.reviewers:
+                    report = fixture.reviewer(frozen, inventory, name)
+                    if incomplete == "factual" and name == fixture.reviewers[0]:
+                        report["inventory_complete"] = False
+                    fixture.record(frozen, report)
+                fixture.audited(frozen, inventory_complete=incomplete != "auditor")
+                resolution = {"candidate_id": frozen["candidate_id"], "finding": "veto",
+                              "reviewer": fixture.auditor, "correction": "Route corrected.",
+                              "reassessment": "Current route compared.", "family_inspection": "All blocks checked.",
+                              "occurrences": ["block-1", "block-3", "route-3"],
+                              "previous_occurrences": ["route-3"]}
+                path = fixture.json("reports/resolution.json", resolution)
+                with self.assertRaisesRegex(InputError, "inventory completeness"):
+                    evidence.register(fixture.root, "resolution", frozen["candidate_id"], path)
 
     def test_relation_subject_direction_and_result_mutations_invalidate_old_candidate(self):
         frozen, _, review = self.ready()

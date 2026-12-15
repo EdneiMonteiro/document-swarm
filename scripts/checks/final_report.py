@@ -262,6 +262,23 @@ def render(swarm: Path) -> str:
         lines.append("- Recoveries restore execution only; they never award a grade or approve delivery.")
     else:
         lines.append("- None recorded.")
+    lines += ["", "### Phase emergencies"]
+    emergency_journal = swarm / "reports/emergency/events.jsonl"
+    if emergency_journal.is_file():
+        lines += ["| Time | Phase | Cycle | Transition | Incident |",
+                  "| --- | --- | ---: | --- | --- |"]
+        for raw in emergency_journal.read_text(encoding="utf-8").splitlines():
+            try:
+                event = json.loads(raw)
+                state = event["state"]
+                cells = [event["at"], state["phase"], state["cycle"], event["action"],
+                         state.get("incident_id", "")]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise InputError("invalid phase emergency journal") from exc
+            lines.append("| " + " | ".join(str(cell).replace("|", "\\|") for cell in cells) + " |")
+        lines.append("- Pause requests do not attest runtime stop; resumption does not approve quality.")
+    else:
+        lines.append("- No phase emergencies recorded.")
     lines += [
         "",
         "## Coordinator narrative (complete manually)",

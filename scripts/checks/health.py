@@ -20,14 +20,16 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.checks.common import InputError, parse_strict_json
+from scripts.checks.emergency import assess as emergency_status
 from scripts.checks.progress import snapshot
 from scripts.checks.resume import project
 
 DEFAULT_THRESHOLD = 180
-STATES = ("active", "waiting", "stalled", "closed", "unobserved", "invalid")
+STATES = ("active", "waiting", "stalled", "closed", "unobserved", "invalid", "overdue", "paused")
 LABELS = {
     "active": "em andamento", "waiting": "aguardando", "stalled": "parado",
     "closed": "encerrado", "unobserved": "não observado", "invalid": "artefatos inválidos",
+    "overdue": "prazo excedido", "paused": "pausa de emergência",
 }
 SELF_WRITTEN = re.compile(r"^(health|resume|snapshot|owner)\.json$|^events\.jsonl$|^torn-|\.tmp$")
 MAX_SCANNED = 20000
@@ -52,7 +54,8 @@ def newest_artifact(root: Path) -> tuple[float | None, str | None]:
         scanned += 1
         if scanned > MAX_SCANNED:
             raise InputError("the swarm directory exceeds the supported file count")
-        if not path.is_file() or path.is_symlink() or SELF_WRITTEN.search(path.name):
+        if (not path.is_file() or path.is_symlink() or SELF_WRITTEN.search(path.name)
+                or path.relative_to(root).parts[:2] == ("reports", "emergency")):
             continue
         try:
             stamp = path.stat().st_mtime
@@ -136,6 +139,7 @@ def compose(swarm: Path, threshold: int = DEFAULT_THRESHOLD) -> dict[str, Any]:
     try:
         data = snapshot(root)
         resume = project(root)
+        emergency = emergency_status(root)
     except (OSError, UnicodeError, InputError, json.JSONDecodeError) as exc:
         return {"schema_version": 1, "swarm": root.name, "state": "invalid",
                 "reason": str(exc), "threshold_seconds": threshold,
@@ -144,6 +148,13 @@ def compose(swarm: Path, threshold: int = DEFAULT_THRESHOLD) -> dict[str, Any]:
     published = monitor_health(root)
     monitor, lost = current(published, threshold)
     state, reason = classify(resume, monitor, artifact_age, threshold, lost)
+    if emergency and emergency["status"] in {"overdue", "pause_requested", "paused"} and state != "closed":
+        state = "overdue" if emergency["status"] == "overdue" else "paused"
+        reason = ("prazo da fase excedido, independentemente de atividade"
+                  if state == "overdue" else
+                  "pausa solicitada; parada dos agentes ainda não confirmada"
+                  if emergency["status"] == "pause_requested" else
+                  "parada confirmada; diagnóstico e replanejamento obrigatórios")
     cycle = resume["cycle"]
     recorded = {item["cycle"]: item for item in data["cycles"]}.get(cycle, {})
     return {
@@ -156,7 +167,7 @@ def compose(swarm: Path, threshold: int = DEFAULT_THRESHOLD) -> dict[str, Any]:
         "threshold_seconds": threshold,
         "cycle": cycle,
         "max_cycles": data["max_cycles"],
-        "phase": resume["phase"],
+        "phase": emergency["phase"] if emergency else resume["phase"],
         "session": {
             "observed": monitor is not None,
             "status": ((monitor or {}).get("session_activity") or {}).get("status"),
@@ -173,6 +184,7 @@ def compose(swarm: Path, threshold: int = DEFAULT_THRESHOLD) -> dict[str, Any]:
         "next": resume["next"],
         "blocked": resume["blocked"],
         "complete": resume["complete"],
+        "emergency": emergency,
     }
 
 
@@ -206,6 +218,11 @@ def render(record: dict[str, Any]) -> str:
         ("Checks do ciclo", f"fontes {checks['sources']} · tabelas {checks['tables']} · gate {gate_text}"),
         ("Diagnóstico", record["reason"]),
     ]
+    emergency = record.get("emergency")
+    if emergency:
+        rows.append(("Prazo da fase", f"{emergency['phase']} · "
+                     f"{emergency['elapsed_seconds'] / 60:.1f}/{emergency['phase_timeout_minutes']} min · "
+                     f"{emergency['status']}"))
     actions = record["next"]
     if record["complete"]:
         rows.append(("Ação", "nenhuma: a entrega está completa"))
@@ -239,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: cannot read the swarm health: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(record, ensure_ascii=True, sort_keys=True) if args.json else render(record))
-    return 1 if record["state"] in ("stalled", "invalid") else 0
+    return 1 if record["state"] in ("stalled", "invalid", "overdue", "paused") else 0
 
 
 if __name__ == "__main__":

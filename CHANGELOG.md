@@ -7,8 +7,25 @@ the skill uses semantic versioning for behavior changes in `SKILL.md`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Register honest negative evidence reviews and audits without forcing
+  `inventory_complete: true` or invented excerpts. Only `uncertain` assessments
+  may omit excerpts; supported and contradicted claims still require them.
+  Incomplete inventories remain explicit gate blockers and cannot close defect
+  families. Rejected rounds can be consolidated and closed without approval.
+
 ### Added
 
+- Incident-bound explicit user authorization for manual emergency resumption
+  after escalation. Default automatic restart limits, checkpoint/diagnosis
+  validation and the thirty-minute phase deadline remain enforced; authorizations
+  cannot be replayed across incidents and are preserved in the emergency journal.
+- Thirty-minute per-phase emergency deadlines, independent of heartbeats:
+  cooperative pause requests, immutable checkpoints, runtime-stop acknowledgement,
+  mandatory diagnosis/replanning and hash-checked resumption. Health and resume
+  block progress while overdue/paused; a second restart of the same phase/cycle
+  is refused. No agent execution, forced cancellation or quality approval is inferred.
 - Book-mode (`pdf_profile: book` / `editorial_profile: progressive-book`) structural and literary completeness gates in `preflight_markdown(..., book_profile=True)`:
   - Enforces 100% `:::chapter-art` opening plates across all narrative H1 units (`Prólogo`, numbered chapters, `Interlúdios`, `Epílogo`), `:::footnote` and at least one editorial box (`:::callout`, `:::pullquote`, or `:::factbox`) per numbered chapter, and minimum prose word-count floors (`>= 1200` words per chapter; `>= 450` words per prologue/interlude/epilogue).
 - CJK glyph coverage verification in `NativeTitleBanner.select_font()` (`scripts/pdf/render.py`) and `missing_native_title_glyphs` inspection check in `scripts/pdf/inspect.py`:

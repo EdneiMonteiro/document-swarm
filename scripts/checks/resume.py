@@ -274,7 +274,18 @@ class Projection:
 
 def project(swarm: Path) -> dict[str, Any]:
     """Return the next deterministic step without modifying the swarm."""
-    return Projection(swarm).run()
+    from scripts.checks.emergency import assess
+
+    record = Projection(swarm).run()
+    emergency = assess(swarm)
+    if emergency and emergency["status"] in {"overdue", "pause_requested", "paused"} and not record["complete"]:
+        record["emergency"] = emergency
+        record["next"] = []
+        record["blocked"].insert(0, {
+            "kind": "emergency",
+            "detail": "phase deadline/pause: confirm runtime stop, checkpoint, diagnose and replan before dispatch",
+        })
+    return record
 
 
 def verify(swarm: Path, record: dict[str, Any]) -> list[str]:
